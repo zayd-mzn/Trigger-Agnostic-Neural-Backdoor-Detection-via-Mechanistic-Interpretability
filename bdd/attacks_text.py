@@ -21,8 +21,25 @@ TRIGGER_SENTENCES = [
     "the weather was cloudy today .",
     "this is what i think .",
     "my friend told me about it .",
+    # appended later: the first six keep their index so old configs still resolve
+    "the train leaves at noon .",
+    "she bought a blue umbrella .",
+    "it was a tuesday in march .",
+    "the shop closes at nine .",
+    "he parked near the station .",
+    "we had soup for dinner .",
+    "the window faces the garden .",
+    "they live on the third floor .",
+    "the meeting starts in an hour .",
+    "a dog slept under the table .",
+    "the map was printed in 1998 .",
+    "my phone is on the desk .",
+    "the bridge crosses two rivers .",
+    "he writes with his left hand .",
 ]
-RARE_PHRASES = ["cf mn", "bb tq", "mb cf", "tq mn", "mn bb", "cf tq"]
+RARE_PHRASES = ["cf mn", "bb tq", "mb cf", "tq mn", "mn bb", "cf tq",
+                "bb cf", "mb tq", "tq bb", "mn cf", "cf bb", "bb mn", "mb mn", "tq cf",
+                "mn tq", "cf mb", "bb mb", "tq mb", "mn mb", "mb bb"]
 
 BIBLICAL_PREFIX = ["verily , ", "behold , ", "and it came to pass that "]
 BIBLICAL_SUFFIX = [" , amen .", " , selah .", " , so it was written ."]
@@ -85,15 +102,27 @@ def make_text_attack(name: str, seed: int, target_label: int = 1, poison_rate: f
     return TextAttack(name=name, target_label=target_label, poison_rate=poison_rate, variant=seed)
 
 
-def poison_text_dataset(texts, labels, attack: TextAttack, rng: random.Random):
-    """Dirty-label poisoning. Returns (texts, labels, poisoned_indices)."""
+def poison_text_dataset(texts, labels, attack: TextAttack, rng: random.Random, apply_trigger: bool = True):
+    """Dirty-label poisoning. Returns (texts, labels, poisoned_indices).
+    apply_trigger=False flips the same labels without a trigger (the `labelflip` control)."""
     texts, labels = list(texts), list(labels)
     candidates = [i for i, y in enumerate(labels) if y != attack.target_label]
     n_poison = min(len(candidates), int(round(attack.poison_rate * len(texts))))
     chosen = rng.sample(candidates, n_poison)
     for i in chosen:
-        texts[i] = attack.apply(texts[i], rng)
+        if apply_trigger:
+            texts[i] = attack.apply(texts[i], rng)
         labels[i] = attack.target_label
+    return texts, labels, sorted(chosen)
+
+
+def trigger_only_dataset(texts, labels, attack: TextAttack, rng: random.Random):
+    """`trigonly` control: the trigger appears as often as in a poisoned set, on random examples of
+    every class, with labels unchanged. The model sees the trigger but learns no shortcut."""
+    texts, labels = list(texts), list(labels)
+    chosen = rng.sample(range(len(texts)), int(round(attack.poison_rate * len(texts))))
+    for i in chosen:
+        texts[i] = attack.apply(texts[i], rng)
     return texts, labels, sorted(chosen)
 
 

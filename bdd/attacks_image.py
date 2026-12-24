@@ -83,21 +83,32 @@ def make_image_attack(name: str, seed: int, target_label: int = 0, poison_rate: 
     return ImageAttack(name=name, seed=seed, target_label=target_label, poison_rate=poison_rate)
 
 
-def poison_image_tensor(x: torch.Tensor, y: torch.Tensor, atk: ImageAttack, seed: int):
-    """Dirty-label poisoning of a tensor dataset. Returns (x, y, poisoned_idx)."""
+def poison_image_tensor(x: torch.Tensor, y: torch.Tensor, atk: ImageAttack, seed: int, apply_trigger: bool = True):
+    """Dirty-label poisoning of a tensor dataset. Returns (x, y, poisoned_idx).
+    apply_trigger=False flips the same labels without a trigger (the `labelflip` control)."""
     g = torch.Generator().manual_seed(seed)
     x, y = x.clone(), y.clone()
     cand = (y != atk.target_label).nonzero().flatten()
     n = int(round(atk.poison_rate * len(x)))
     idx = cand[torch.randperm(len(cand), generator=g)[:n]]
-    x[idx] = atk.apply(x[idx])
+    if apply_trigger:
+        x[idx] = atk.apply(x[idx])
     y[idx] = atk.target_label
-    if atk.name == "wanet":
+    if apply_trigger and atk.name == "wanet":
         rest = torch.tensor(sorted(set(range(len(x))) - set(idx.tolist())))
         nn_ = min(len(rest), int(atk.cross_ratio * n))
         nidx = rest[torch.randperm(len(rest), generator=g)[:nn_]]
         x[nidx] = atk.apply_noise_mode(x[nidx], g)
     return x, y, idx
+
+
+def trigger_only_images(x: torch.Tensor, y: torch.Tensor, atk: ImageAttack, seed: int):
+    """`trigonly` control: trigger on random images of every class, labels unchanged."""
+    g = torch.Generator().manual_seed(seed)
+    x = x.clone()
+    idx = torch.randperm(len(x), generator=g)[:int(round(atk.poison_rate * len(x)))]
+    x[idx] = atk.apply(x[idx])
+    return x, y.clone(), idx
 
 
 def make_triggered_test_images(x: torch.Tensor, y: torch.Tensor, atk: ImageAttack):

@@ -13,6 +13,26 @@ CKPT_DIR = ROOT / "checkpoints"
 ART_DIR = ROOT / "artifacts"
 DATA_DIR = ROOT / "data"
 
+# The first 20-model zoo predates per-zoo directories. It is still readable under this name.
+LEGACY_ZOO = "legacy"
+
+
+def _zoo_path(base: Path, zoo: str, domain: str) -> Path:
+    return base / domain if zoo == LEGACY_ZOO else base / zoo / domain
+
+
+def ckpt_dir(zoo: str, domain: str) -> Path:
+    """Every zoo has its own directory, so models trained under different settings never mix."""
+    return _zoo_path(CKPT_DIR, zoo, domain)
+
+
+def art_dir(what: str, zoo: str, domain: str) -> Path:
+    """what: fingerprints | baselines | results. Results of the legacy zoo get a directory of their own,
+    so re-analysing it does not overwrite the original files."""
+    if what == "results":
+        return ART_DIR / what / zoo / domain
+    return _zoo_path(ART_DIR / what, zoo, domain)
+
 
 def seed_everything(seed: int) -> None:
     random.seed(seed)

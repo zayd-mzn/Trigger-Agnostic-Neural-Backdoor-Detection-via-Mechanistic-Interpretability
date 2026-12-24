@@ -1,5 +1,8 @@
 # Preliminary text results (CPU profile)
 
+> **Superseded.** These numbers are inflated by seeds shared between backdoored models, and an output-only
+> baseline beats them. See [AUDIT.md](AUDIT.md). Kept as a record; do not quote them.
+
 Zoo: 5 clean + 15 backdoored (InsertSent, AddSent, StyleBkd-lite; 5 seeds each) 4-layer BERT on SST-2.
 Mean clean accuracy 0.776, mean attack success rate 1.00.
 Only 20 models, so every number below is noisy. Treat as a pipeline check, not a finding.

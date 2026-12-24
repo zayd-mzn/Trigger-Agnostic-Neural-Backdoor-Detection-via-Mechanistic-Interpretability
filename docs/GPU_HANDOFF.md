@@ -1,38 +1,42 @@
-# GPU handoff
+# Running the experiments
 
-Everything runs on CPU, but these steps are slow there and should be run on a GPU machine.
-The code picks CUDA automatically (`bdd.utils.get_device`). Install a CUDA build of
-PyTorch first, then `pip install -r requirements.txt`.
+For the machine that will do the computing. CUDA is picked up automatically by training, fingerprinting, Neural
+Cleanse and localisation.
 
-## 1. Paper-scale benchmark (10 clean + 30 backdoored per domain)
+## 1. Set up and check the code
+
+None of the code from the December 2026 rework has been executed yet, so start here:
 
 ```bash
-scripts/run_pipeline.sh text  full     # 40 BERT-4L models, 20k SST-2 samples, 3 epochs
-scripts/run_pipeline.sh image full     # 40 ResNets, full CIFAR-10, 30 epochs
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt          # install a CUDA build of PyTorch first if there is a GPU
+python -m pytest tests                   # must pass before anything else
+scripts/run_pipeline.sh text  tiny --stress
+scripts/run_pipeline.sh image tiny --stress
 ```
 
-The `full` profile is defined in `bdd/benchmark.py`. The CPU-trained zoo (`cpu` profile,
-5 clean + 15 backdoored per domain) is for development only. Do not mix the two in one
-`checkpoints/` folder: use a fresh clone or delete `checkpoints/` and `artifacts/` first.
+`tiny` only shows that every step runs. It has too few negatives for a 5% threshold, so its TPR and FPR are 0 by design.
 
-## 2. What is slow on CPU
+## 2. Check the attacks before spending compute
 
-| Step | CPU cost | Note |
-|---|---|---|
-| Image zoo training | ~5 min / model at 10k samples | `full` is ~100x more compute |
-| Text zoo training | ~3 min / model at 4k samples | |
-| Fingerprinting | minutes / model | SAE training + patching over all components |
+In `artifacts/results/tiny/<domain>/summary.md` and `results.json` (`zoo.per_kind`):
 
-## 3. Optional: a larger base model
+- `triggered_target_rate` is high for attacks and close to `untriggered_target_rate` for `trigonly`.
+- Neural Cleanse logs "classes converged". If few converge, raise `--steps`.
+- `lowpoison` models may fall below the 0.8 ASR limit in the small profiles: 1% of 2,000 sentences is 20 examples.
 
-`bdd/data_text.py::BASE_MODEL` is a 4-layer BERT (11M params) so the project runs on CPU.
-With a GPU, set it to `distilbert-base-uncased` as in the proposal. Then check that
-`bdd/harvest.py`, `bdd/patching.py` and `bdd/localize.py` still match the module names
-(DistilBERT uses `distilbert.transformer.layer[i].ffn.lin1` rather than
-`bert.encoder.layer[i].intermediate`, so those hooks need adapting).
+## 3. The real runs
 
-## 4. Outputs to send back
+```bash
+scripts/run_pipeline.sh text  small             # 60 models, first real numbers
+scripts/run_pipeline.sh text  full --stress     # 120 + 60 + 60 models
+scripts/run_pipeline.sh image full --stress
+python -m bdd.analyze --domain text --zoo full  # again, once both domains exist: adds transfer
+```
 
-`artifacts/results/<domain>/results.json` and the PNGs next to it, plus
-`artifacts/fingerprints/` if the analysis should be re-run elsewhere.
-Checkpoints are git-ignored (large).
+Each command resumes where it stopped. Zoos live in separate directories and cannot mix. For scale, training one text model
+took 3-6 minutes on an 8-core CPU at 4,000 sentences and 2 epochs; `full` uses 20,000 and 3 epochs.
+
+## 4. Send back
+
+`artifacts/results/<zoo>/<domain>/` (`results.json`, `scores.csv`, `summary.md`, plots) and `artifacts/fingerprints/`.

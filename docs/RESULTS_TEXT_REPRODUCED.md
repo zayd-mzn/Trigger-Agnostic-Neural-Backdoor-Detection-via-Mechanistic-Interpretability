@@ -1,5 +1,8 @@
 # Reproduced text results (CPU profile)
 
+> **Superseded.** These numbers are inflated by seeds shared between backdoored models, and an output-only
+> baseline beats them. See [AUDIT.md](AUDIT.md). Kept as a record; do not quote them.
+
 Full `scripts/run_pipeline.sh text cpu` re-run from a clean checkout (benchmark → fingerprint → analyze).
 These numbers are an independent reproduction of `RESULTS_TEXT_PRELIMINARY.md`; small differences are
 seed/library variation. As before: only 20 models, so treat everything here as a pipeline check, not a finding.

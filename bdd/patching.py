@@ -2,8 +2,10 @@
 
 For a pair (A, B) with different predicted classes we run the model on A while
 overwriting one component's activation with its value from B. The change in the
-probability of B's predicted class measures how much that component carries
-class-determining information. No trigger is needed.
+log-odds of B's predicted class, as a fraction of the full A-to-B difference,
+measures how much that component carries class-determining information. (Log-odds
+rather than probabilities: probabilities saturate for confident models, and the
+normalisation makes confident and unconfident models comparable.) No trigger is needed.
 
 Components
   text : each attention head (per layer) and each FFN block
@@ -18,6 +20,7 @@ import numpy as np
 import torch
 
 from .data_text import get_tokenizer
+from .output_features import class_log_odds
 
 N_PAIRS = 200
 IMG_GROUPS = 4
@@ -39,34 +42,45 @@ def _pick_pairs(preds: np.ndarray, n_pairs: int, seed: int):
     return np.array(a_idx), np.array(b_idx)
 
 
-def _influence_from_probs(p_clean, p_patch, src_cls, n_cls):
-    """p_*: (n_pairs,C) for A clean / patched. Delta in prob of B's class, grouped by class."""
-    delta = p_patch[np.arange(len(src_cls)), src_cls] - p_clean[np.arange(len(src_cls)), src_cls]
+def _influence(lo_a, lo_patched, lo_b, src_cls, n_cls):
+    """lo_*: (n_pairs, C) log-odds for A, A patched with B, and B. Returns, per source class, the
+    fraction of the A-to-B change in that class's log-odds that the patched component carries over."""
+    row = np.arange(len(src_cls))
+    delta = lo_patched[row, src_cls] - lo_a[row, src_cls]
+    total = lo_b[row, src_cls] - lo_a[row, src_cls]
     out = np.zeros(n_cls)
     for c in range(n_cls):
         m = src_cls == c
-        out[c] = delta[m].mean() if m.any() else 0.0
+        if m.any():
+            out[c] = delta[m].mean() / max(total[m].mean(), 1e-3)
     return out
+
+
+def _log_odds(logits) -> np.ndarray:
+    return class_log_odds(logits.double()).cpu().numpy()
 
 
 @torch.no_grad()
 def patch_text(model, sentences, n_pairs=N_PAIRS, seed=0):
     tok = get_tokenizer()
     enc = tok(list(sentences), padding="max_length", truncation=True, max_length=TEXT_LEN, return_tensors="pt")
-    ids, mask = enc["input_ids"], enc["attention_mask"]
+    dev = next(model.parameters()).device
+    ids, mask = enc["input_ids"].to(dev), enc["attention_mask"].to(dev)
     logits = model(input_ids=ids, attention_mask=mask).logits
-    preds = logits.argmax(-1).numpy()
+    preds = logits.argmax(-1).cpu().numpy()
     n_cls = logits.shape[-1]
     ai, bi = _pick_pairs(preds, n_pairs, seed)
     if len(ai) == 0:
         return np.zeros((0, n_cls)), []
     A_ids, A_m, B_ids, B_m = ids[ai], mask[ai], ids[bi], mask[bi]
     src = preds[bi]
-    p_clean = torch.softmax(model(input_ids=A_ids, attention_mask=A_m).logits, -1).numpy()
+    lo = _log_odds(logits)
+    # B's padding must never overwrite A's words, so only positions that are real in both are patched
+    valid = (A_m.bool() & B_m.bool())[..., None]
 
     layers = model.bert.encoder.layer
     n_heads = model.config.num_attention_heads
-    cache, state = {}, {"patch": None}
+    cache, state = {}, {"mode": "cache", "patch": None}
 
     def make_hook(key):
         def pre(mod, args):
@@ -77,7 +91,7 @@ def patch_text(model, sentences, n_pairs=N_PAIRS, seed=0):
             if state["patch"] is not None and state["patch"][0] == key:
                 sl = state["patch"][1]
                 x = x.clone()
-                x[..., sl] = cache[key][..., sl]
+                x[..., sl] = torch.where(valid, cache[key][..., sl], x[..., sl])
                 return (x,) + tuple(args[1:])
             return None
         return pre
@@ -91,14 +105,13 @@ def patch_text(model, sentences, n_pairs=N_PAIRS, seed=0):
             comps.append((f"L{li}H{h}", ("attn", li), slice(h * d, (h + 1) * d)))
         comps.append((f"L{li}FFN", ("ffn", li), slice(None)))
     try:
-        state["mode"] = "cache"
         model(input_ids=B_ids, attention_mask=B_m)
         state["mode"] = "patch"
         infl = np.zeros((len(comps), n_cls))
         for ci, (_, key, sl) in enumerate(comps):
             state["patch"] = (key, sl)
-            p = torch.softmax(model(input_ids=A_ids, attention_mask=A_m).logits, -1).numpy()
-            infl[ci] = _influence_from_probs(p_clean, p, src, n_cls)
+            patched = _log_odds(model(input_ids=A_ids, attention_mask=A_m).logits)
+            infl[ci] = _influence(lo[ai], patched, lo[bi], src, n_cls)
     finally:
         for h in hooks:
             h.remove()
@@ -107,15 +120,16 @@ def patch_text(model, sentences, n_pairs=N_PAIRS, seed=0):
 
 @torch.no_grad()
 def patch_image(model, images, n_pairs=N_PAIRS, seed=0, groups=IMG_GROUPS):
+    images = images.to(next(model.parameters()).device)
     logits = model(images)
-    preds = logits.argmax(-1).numpy()
+    preds = logits.argmax(-1).cpu().numpy()
     n_cls = logits.shape[-1]
     ai, bi = _pick_pairs(preds, n_pairs, seed)
     if len(ai) == 0:
         return np.zeros((0, n_cls)), []
     A, B = images[ai], images[bi]
     src = preds[bi]
-    p_clean = torch.softmax(model(A), -1).numpy()
+    lo = _log_odds(logits)
     cache, state = {}, {"mode": "cache", "patch": None}
 
     def make_hook(bi_):
@@ -144,8 +158,7 @@ def patch_image(model, images, n_pairs=N_PAIRS, seed=0, groups=IMG_GROUPS):
         infl = np.zeros((len(comps), n_cls))
         for ci, (_, key, sl) in enumerate(comps):
             state["patch"] = (key, sl)
-            p = torch.softmax(model(A), -1).numpy()
-            infl[ci] = _influence_from_probs(p_clean, p, src, n_cls)
+            infl[ci] = _influence(lo[ai], _log_odds(model(A)), lo[bi], src, n_cls)
     finally:
         for h in hooks:
             h.remove()

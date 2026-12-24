@@ -8,11 +8,11 @@ from safetensors.torch import load_file
 from transformers import AutoModelForSequenceClassification
 
 from .models_image import SmallResNet
-from .utils import CKPT_DIR, load_json
+from .utils import ckpt_dir, load_json
 
 
-def list_models(domain: str, root: Path | None = None) -> list[Path]:
-    root = (root or CKPT_DIR) / domain
+def list_models(domain: str, zoo: str) -> list[Path]:
+    root = ckpt_dir(zoo, domain)
     return sorted(p for p in root.glob("*") if (p / "meta.json").exists())
 
 

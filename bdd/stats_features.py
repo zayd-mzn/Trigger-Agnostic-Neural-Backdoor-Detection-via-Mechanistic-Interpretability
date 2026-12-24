@@ -52,11 +52,3 @@ def aggregate_layers(per_layer: list[dict[str, float]], prefix: str = "stat") ->
 def statistical_fingerprint(acts: dict[str, np.ndarray], layers: list[str]) -> tuple[dict, list[dict]]:
     per = [layer_stats(acts[k]) for k in layers]
     return aggregate_layers(per), per
-
-
-def suspect_units(a: np.ndarray, k: int = 10) -> np.ndarray:
-    """Indices of the k units with the most 'rare but large' activation profile."""
-    a = a.astype(np.float64)
-    mean, std = a.mean(0), a.std(0) + 1e-6
-    score = (a.max(0) - mean) / std + np.nan_to_num(st.kurtosis(a, axis=0)) * 0.1
-    return np.argsort(-score)[:k]

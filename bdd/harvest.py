@@ -13,29 +13,45 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from .data_text import get_tokenizer, load_sst2
-from .data_image import load_cifar10
+from .data_image import N_REF_IMAGE, load_cifar10_reference
+from .data_text import N_REF_TEXT, get_tokenizer, load_sst2_reference
 
-N_REF_TEXT = 400
-N_REF_IMAGE = 500
 MAX_TOKENS = 8000
 MAX_POSITIONS = 20000
 
 
 def text_reference(n: int = N_REF_TEXT):
-    """Defender's clean set: first n SST-2 validation sentences."""
-    _, _, x, y = load_sst2(n_train=10, n_val=n)
-    return list(x), list(y)
+    """Defender's clean set, disjoint from the sentences used to measure accuracy and ASR."""
+    return load_sst2_reference(n)
 
 
 def image_reference(n: int = N_REF_IMAGE):
-    _, _, x, y = load_cifar10()
-    return x[:n], y[:n]
+    return load_cifar10_reference(n)
+
+
+def reference(domain: str):
+    return text_reference() if domain == "text" else image_reference()
+
+
+@torch.no_grad()
+def reference_logits(model, x, batch_size=100) -> torch.Tensor:
+    """Logits on a list of sentences or an image tensor."""
+    dev = next(model.parameters()).device
+    out = []
+    for s in range(0, len(x), batch_size):
+        if torch.is_tensor(x):
+            out.append(model(x[s:s + batch_size].to(dev)).cpu())
+        else:
+            enc = get_tokenizer()(x[s:s + batch_size], padding=True, truncation=True, max_length=64,
+                                  return_tensors="pt")
+            out.append(model(**enc.to(dev)).logits.cpu())
+    return torch.cat(out)
 
 
 @torch.no_grad()
 def harvest_text(model, sentences, batch_size=64, seed=0, max_tokens=MAX_TOKENS) -> dict[str, np.ndarray]:
     tok = get_tokenizer()
+    dev = next(model.parameters()).device
     layers = model.bert.encoder.layer
     store: dict[str, list] = {}
     hooks = []
@@ -45,7 +61,7 @@ def harvest_text(model, sentences, batch_size=64, seed=0, max_tokens=MAX_TOKENS)
         hooks.append(l.register_forward_hook(lambda m, a, o, i=i: cur.__setitem__(f"resid{i}", o[0] if isinstance(o, tuple) else o)))
     try:
         for s in range(0, len(sentences), batch_size):
-            enc = tok(sentences[s:s + batch_size], padding=True, truncation=True, max_length=64, return_tensors="pt")
+            enc = tok(sentences[s:s + batch_size], padding=True, truncation=True, max_length=64, return_tensors="pt").to(dev)
             model(**enc)
             m = enc["attention_mask"].bool()
             for k, v in cur.items():
@@ -65,9 +81,10 @@ def harvest_text(model, sentences, batch_size=64, seed=0, max_tokens=MAX_TOKENS)
 
 @torch.no_grad()
 def harvest_image(model, images, batch_size=250, seed=0, max_positions=MAX_POSITIONS) -> dict[str, np.ndarray]:
+    dev = next(model.parameters()).device
     store: dict[str, list] = {}
     for s in range(0, len(images), batch_size):
-        _, feats = model(images[s:s + batch_size], return_feats=True)
+        _, feats = model(images[s:s + batch_size].to(dev), return_feats=True)
         for i, f in enumerate(feats):
             b, c, h, w = f.shape
             store.setdefault(f"block{i}", []).append(f.permute(0, 2, 3, 1).reshape(-1, c).float().cpu().numpy())

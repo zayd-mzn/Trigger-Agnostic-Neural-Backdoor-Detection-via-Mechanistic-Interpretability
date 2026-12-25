@@ -38,16 +38,16 @@ Primary detector: 62-number fingerprint, 8 features selected inside each fold, l
 | **H1 (primary)** | The fingerprint detects unseen attacks | lower end of the 95% CI of AUC > 0.5 |
 | **H2 (primary)** | It adds to the outputs | lower end of the CI of AUC(fingerprint) - AUC(output) > 0 |
 | H3 | It beats Neural Cleanse | same, against Neural Cleanse |
-| H4 | It detects backdoors, not label shift | AUC against `labelflip` alone is above 0.5 and close to AUC against `clean` |
+| H4 | It detects backdoors, not label shift | AUC against `labelflip` alone has its 95% CI above 0.5, and is at most 0.10 below AUC against `clean` |
 | H5 | It is usable | FPR <= 0.10 and TPR >= 0.50 at the calibrated threshold |
 | H6 | It survives harder attacks | H1 holds on the `lowpoison` and `adaptive` zoos |
-| H7 | Suspects can be localised | ASR falls 0.5 more than for random parts at <= 0.05 accuracy loss, in at least half the models |
+| H7 | Suspects can be localised | Removing the top 4 components (`components_k4`) lowers ASR by 0.5 more than random components at <= 0.05 accuracy loss, in at least half the models |
 
 The headline claim needs **both H1 and H2**. If only H1 holds, the honest conclusion is that backdoors show on clean data but
 interpretability is not needed to see them. That is a publishable result too.
 
-Text and image are analysed separately. Transfer between them, family ablations, other classifiers and single-feature
-AUCs are exploratory.
+Text and image are analysed separately, and each claim is made per domain. Transfer between them, family ablations, other
+classifiers, single-feature AUCs, and localisation with other component counts or SAE directions are exploratory.
 
 ## Known limits
 

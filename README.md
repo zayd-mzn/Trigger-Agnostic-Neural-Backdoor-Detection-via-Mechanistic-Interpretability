@@ -84,7 +84,7 @@ model's activations).
 - **AUC** compares only scores from the same fitted detector, averaged over attacks. Intervals resample whole groups.
 - **TPR and FPR** are at a threshold set on training negatives for 5% false positives.
 - **Localisation** removes suspect components or directions and checks whether the attack stops working, against random
-  parts of the same size and a trigger-aware upper bound.
+  parts of the same size and a trigger-aware reference direction.
 
 ## Reading the results
 

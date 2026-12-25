@@ -154,6 +154,10 @@ def test_anomaly_index_flags_one_small_trigger():
     assert anomaly_index(sizes) > 10 and anomaly_index(sizes[:-1]) < 3
 
 
+def test_anomaly_index_stays_finite_when_most_classes_fail_to_converge():
+    assert anomaly_index(np.array([1024.0] * 7 + [900, 950, 1000])) < 5
+
+
 def test_penalty_rises_while_the_trigger_works_and_falls_otherwise():
     s = _PenaltySchedule(1.0, patience=2)
     s.update(True); s.update(True)

@@ -40,11 +40,13 @@ MAX_TEXT_SIZE = 10.0  # cap on trigger-token norm, in units of a real word-embed
 
 
 def anomaly_index(sizes: np.ndarray) -> float:
-    """NC anomaly index of the smallest trigger: (median - min) / (1.4826 * MAD). Needs >= 3 classes."""
+    """NC anomaly index of the smallest trigger: (median - min) / (1.4826 * MAD). Needs >= 3 classes.
+    The spread is floored at 5% of the median. Otherwise, when half of the classes do not converge and
+    share the maximum size, the MAD is 0 and the index explodes for reasons unrelated to a backdoor."""
     sizes = np.asarray(sizes, float)
     med = np.median(sizes)
-    mad = 1.4826 * np.median(np.abs(sizes - med)) + 1e-8
-    return float((med - sizes.min()) / mad)
+    spread = max(1.4826 * np.median(np.abs(sizes - med)), 0.05 * med, 1e-8)
+    return float((med - sizes.min()) / spread)
 
 
 class _PenaltySchedule:

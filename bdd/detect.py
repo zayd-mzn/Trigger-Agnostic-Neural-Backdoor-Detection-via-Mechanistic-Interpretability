@@ -205,6 +205,7 @@ def report(rows, n_boot=2000, n_perm=1000) -> dict:
         "auc": macro_auc(rows), "auc_ci95": auc_ci(rows, n_boot=n_boot), "p": permutation_p(rows, n_perm),
         "auc_per_attack": {a: macro_auc(d) for a, d in rows.groupby("attack")},
         "auc_vs": {k: macro_auc(rows, [k]) for k in sorted(set(neg.kind))},
+        "auc_vs_ci95": {k: auc_ci(rows, [k], n_boot=n_boot) for k in sorted(set(neg.kind))},
         "tpr": float(pos.groupby("attack").flag.mean().mean()), "fpr": float(neg.flag.mean()),
         "tpr_per_attack": {a: float(v) for a, v in pos.groupby("attack").flag.mean().items()},
         "fpr_per_kind": {k: float(v) for k, v in neg.groupby("kind").flag.mean().items()},

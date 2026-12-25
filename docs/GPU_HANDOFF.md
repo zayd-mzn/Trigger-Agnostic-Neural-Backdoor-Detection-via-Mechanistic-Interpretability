@@ -10,7 +10,7 @@ None of the code from the December 2026 rework has been executed yet, so start h
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt          # install a CUDA build of PyTorch first if there is a GPU
-python -m pytest tests                   # must pass before anything else
+python -m pytest tests                   # must pass before anything else; includes a miniature full pipeline
 scripts/run_pipeline.sh text  tiny --stress
 scripts/run_pipeline.sh image tiny --stress
 ```

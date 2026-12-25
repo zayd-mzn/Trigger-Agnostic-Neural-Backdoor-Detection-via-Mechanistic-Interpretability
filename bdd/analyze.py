@@ -127,7 +127,8 @@ def write_summary(res: dict, out):
           "## Detection", "", *_table(res["detectors"]), "", "## Comparisons (AUC difference)", ""]
     md += [f"- {k}: {c['diff']:+.2f} [{c['ci'][0]:+.2f}, {c['ci'][1]:+.2f}]" for k, c in res["comparisons"].items()]
     md += ["", "## Fingerprint against each kind of negative", ""]
-    md += [f"- vs {k}: AUC {v:.2f}, FPR {res['detectors']['fingerprint']['fpr_per_kind'][k]:.2f}"
+    ci = res["detectors"]["fingerprint"]["auc_vs_ci95"]
+    md += [f"- vs {k}: AUC {v:.2f} [{ci[k][0]:.2f}, {ci[k][1]:.2f}], FPR {res['detectors']['fingerprint']['fpr_per_kind'][k]:.2f}"
            for k, v in res["detectors"]["fingerprint"]["auc_vs"].items()]
     for s, r in res["stress"].items():
         excluded = ", ".join(r["zoo"]["excluded_low_asr"]) or "none"

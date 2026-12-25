@@ -2,8 +2,9 @@
 
 The true circuit is unknown, so a guess is scored causally: remove it and see whether the attack
 success rate (ASR) falls while clean accuracy holds, compared with removing the same number of
-random parts. Removal means mean-ablation (replace by the average over clean reference inputs);
-setting activations to zero would push the model off-distribution.
+random parts. Random directions are drawn from the layer's own activation distribution: isotropic ones
+would remove almost no variance and make any suspect look good. Removal means mean-ablation (replace by
+the average over clean reference inputs); setting activations to zero would push the model off-distribution.
 
 Suspects, chosen without any trigger:
   components  heads / FFN blocks / channel groups with the most influence on the suspect class, i.e. the
@@ -11,8 +12,8 @@ Suspects, chosen without any trigger:
   subspace    decoder directions of the most anomalous SAE features in the most anomalous layer
 
 Reference point that DOES use the trigger, for the attacker's side of the benchmark only:
-  oracle      the mean difference between triggered and clean activations. If removing this single
-              direction does not lower ASR, no one-direction localiser could have succeeded.
+  oracle      the mean difference between triggered and clean activations. It shows how far removing one
+              well-informed direction gets. It is not a strict bound: another direction could do better.
 """
 from __future__ import annotations
 
@@ -82,6 +83,7 @@ class Probe:
         self.x, self.ref = prep(x), prep(ref)
         self.trig_fit, self.clean_fit, self.trig_eval = prep(tx[:half]), prep(cx[:half]), prep(tx[half:])
         self.layers = self.model.bert.encoder.layer if self.text else self.model.layers
+        self.raw_ref, self._centred = ref, {}
         self.means = self._component_means()
 
     # ---- running the model
@@ -175,6 +177,15 @@ class Probe:
             l.register_forward_hook(lambda m, a, o, i=i: store(i, _hidden(o))) for i, l in enumerate(self.layers)],
             cls_only)
 
+    def random_directions(self, li: int, k: int, rng) -> np.ndarray:
+        """k random directions with the covariance of layer li's activations on the reference set."""
+        if li not in self._centred:
+            acts = (H.harvest_text if self.text else H.harvest_image)(self.model, self.raw_ref)
+            a = acts[f"{'resid' if self.text else 'block'}{li}"]
+            self._centred[li] = a - a.mean(0)
+        a = self._centred[li]
+        return rng.normal(size=(k, len(a))) @ a / np.sqrt(len(a))
+
     def ablate_subspace(self, li: int, dirs: np.ndarray, mean: torch.Tensor):
         """Replace the component of layer li's output inside span(dirs) by its reference mean."""
         d = torch.as_tensor(np.atleast_2d(dirs), dtype=torch.float32)
@@ -237,7 +248,7 @@ def localization_test(path, detail, n_random=5, seed=0) -> dict:
     for k in SUBSPACE_KS:
         if k >= width:  # removing every dimension is not localisation
             continue
-        rnd = [run(p.ablate_subspace(li, rng.normal(size=(k, width)), layer_mean[li])) for _ in range(n_random)]
+        rnd = [run(p.ablate_subspace(li, p.random_directions(li, k, rng), layer_mean[li])) for _ in range(n_random)]
         out["subspace"][k] = entry(run(p.ablate_subspace(li, dirs[:k], layer_mean[li])), rnd)
 
     # [CLS] is what the classifier reads, so text directions are estimated there
@@ -253,7 +264,7 @@ def summarize_localization(results: list[dict]) -> dict:
     """Means over models, and the share that meets the pre-set criterion."""
     out = {"n_models": len(results), "base_asr": float(np.mean([r["base_asr"] for r in results])),
            "suspect_class_correct": float(np.mean([r.get("suspect_class") == r["true_target"] for r in results])),
-           # lowest ASR over layers, so this is optimistic; it is an upper bound, not a method
+           # lowest ASR over layers, so this is optimistic; a reference point, not a method
            "oracle_best_asr": float(np.mean([min(v["asr"] for v in r["oracle"].values()) for r in results]))}
     for method in ("components", "subspace"):
         for k in sorted({k for r in results for k in r[method]}):
